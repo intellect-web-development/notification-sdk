@@ -66,6 +66,30 @@ final class NotificationClientTest extends TestCase
         $this->client(self::RECIPIENT)->unsubscribe('');
     }
 
+    public function testEmailConsentOperationsAndHistory(): void
+    {
+        $date = '2025-01-01T00:00:00Z';
+        $payload = ['purpose' => 'promotion', 'source' => 'form', 'consentedAt' => $date, 'active' => true, 'revokedAt' => null,
+            'history' => [['event' => 'registered', 'source' => 'form', 'occurredAt' => $date]]];
+        $client = $this->client(json_encode($payload, JSON_THROW_ON_ERROR));
+        $consent = $client->registerEmailConsent(' USER@example.invalid ', 'promotion', 'form', $date);
+        self::assertSame('POST', $this->captured['method']);
+        self::assertSame('http://notification.test/api/sdk/email-consents/register', $this->captured['url']);
+        self::assertSame('user@example.invalid', json_decode($this->captured['body'], true, 512, JSON_THROW_ON_ERROR)['email']);
+        self::assertTrue($consent->active);
+        self::assertSame($payload['history'], $client->getEmailConsent('user@example.invalid', 'promotion')?->history);
+        self::assertSame('http://notification.test/api/sdk/email-consents/get', $this->captured['url']);
+        $payload['active'] = false;
+        $payload['revokedAt'] = '2025-02-01T00:00:00Z';
+        $payload['history'][] = ['event' => 'revoked', 'source' => 'support', 'occurredAt' => $payload['revokedAt']];
+        $client = $this->client(json_encode($payload, JSON_THROW_ON_ERROR));
+        $revoked = $client->revokeEmailConsent('user@example.invalid', 'promotion', 'support');
+        self::assertFalse($revoked->active);
+        self::assertSame('revoked', $revoked->history[1]['event']);
+        self::assertSame('http://notification.test/api/sdk/email-consents/revoke', $this->captured['url']);
+        self::assertNull($this->client('{}', 404)->getEmailConsent('user@example.invalid', 'promotion'));
+    }
+
     private function client(string $body, int $status = 200): NotificationClient
     {
         $this->captured = [];

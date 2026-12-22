@@ -58,6 +58,50 @@ final readonly class NotificationClient
         ]));
     }
 
+    public function registerEmailConsent(string $email, string $purpose, string $source, string $consentedAt): EmailConsent
+    {
+        return $this->consent('register', compact('email', 'purpose', 'source', 'consentedAt'));
+    }
+
+    public function revokeEmailConsent(string $email, string $purpose, string $source = 'sdk'): EmailConsent
+    {
+        return $this->consent('revoke', compact('email', 'purpose', 'source'));
+    }
+
+    public function getEmailConsent(string $email, string $purpose): ?EmailConsent
+    {
+        try {
+            return $this->consent('get', compact('email', 'purpose'));
+        } catch (ClientExceptionInterface $exception) {
+            if (404 === $exception->getResponse()->getStatusCode()) {
+                return null;
+            }
+
+            throw $exception;
+        }
+    }
+
+    /** @param array<string,string> $payload */
+    private function consent(string $operation, array $payload): EmailConsent
+    {
+        $payload['email'] = strtolower(trim($payload['email']));
+        if (false === filter_var($payload['email'], FILTER_VALIDATE_EMAIL)
+            || !preg_match('/^[a-z][a-z0-9_-]{0,63}$/D', $payload['purpose'])
+            || ('get' !== $operation && '' === trim($payload['source'] ?? ''))) {
+            throw new InvalidArgumentException('Проверьте адрес, цель и источник согласия.');
+        }
+        $data = $this->request('POST', '/email-consents/' . $operation, ['json' => $payload]);
+
+        return new EmailConsent(
+            purpose: $data['purpose'],
+            source: $data['source'],
+            consentedAt: $data['consentedAt'],
+            revokedAt: $data['revokedAt'],
+            active: $data['active'],
+            history: $data['history'],
+        );
+    }
+
     /** Снять подписку по токену из ссылки. Чужой токен сервис отвечает как 404 */
     public function unsubscribe(string $token): void
     {
